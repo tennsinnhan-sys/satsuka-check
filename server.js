@@ -1130,6 +1130,47 @@ post("/api/lookup", async (req, res, env) => {
       }
     }
 
+    // サイト別ルールでページ上の出演者名を抽出(DB未登録の拾い出しと、下の部分一致の除外判定に使う)
+    const rawCandidates = extractCandidatesFromSite(hostname, rawText, metaDesc);
+    const candidates = mergeKnownSplitNames(rawCandidates, groups);
+
+    // 他のグループ名の一部としてしか登場しない短い名前は除外する。
+    // 例: ページに「ワガママなラストノート」しか無いのに、その一部の「ラストノート」(別グループ)まで
+    //     一致してしまうのを防ぐ。「ラストノート」単独の表記がページ内に別にあれば残す。
+    const occurrenceSpans = (needle) => {
+      const spans = [];
+      if (!needle) return spans;
+      let i = normPageText.indexOf(needle);
+      while (i !== -1) {
+        spans.push([i, i + needle.length]);
+        i = normPageText.indexOf(needle, i + 1);
+      }
+      return spans;
+    };
+    const longerNames = [
+      ...matched.map((m) => normalizeStr(m.name)),
+      // 抽出ミスで複数名が1行につながった候補が他の名前を消してしまわないよう、名前らしい長さのものだけ使う
+      ...candidates.map((c) => normalizeStr(c)).filter((c) => c.length <= 40 && !/[\/／、,]/.test(c)),
+    ];
+    const uniqueLongerNames = [...new Set(longerNames)].filter(Boolean);
+    const spansByName = new Map(uniqueLongerNames.map((n) => [n, occurrenceSpans(n)]));
+    const isOnlyInsideLongerName = (m) => {
+      const name = normalizeStr(m.name);
+      const spans = spansByName.get(name) || occurrenceSpans(name);
+      if (spans.length === 0) return false; // 空白違い・別名で見つかったものは判定しない
+      return spans.every(([s, e]) =>
+        uniqueLongerNames.some(
+          (other) =>
+            other.length > name.length &&
+            other.includes(name) &&
+            (spansByName.get(other) || []).some(([os, oe]) => os <= s && e <= oe)
+        )
+      );
+    };
+    for (let i = matched.length - 1; i >= 0; i--) {
+      if (isOnlyInsideLongerName(matched[i])) matched.splice(i, 1);
+    }
+
     matched.sort((a, b) => a._pos - b._pos);
 
     // 重複除去(同名グループが複数レコードある場合は、ページ内で先に出現した1件を採用)
@@ -1143,9 +1184,7 @@ post("/api/lookup", async (req, res, env) => {
       }
     }
 
-    // サイト別ルールでページ上の出演者名を抽出し、DB未登録のものだけ拾う(DBは変更しない)
-    const rawCandidates = extractCandidatesFromSite(hostname, rawText, metaDesc);
-    const candidates = mergeKnownSplitNames(rawCandidates, groups);
+    // サイト別ルールで抽出したページ上の出演者名(上で抽出済み)のうち、DB未登録のものだけ拾う(DBは変更しない)
     const dbNameSet = new Set(groups.map((g) => normalizeStr(g.name).toLowerCase()));
     const dbNameSetNoSpace = new Set(
       groups.map((g) => normalizeStr(g.name).toLowerCase().replace(/\s+/g, ""))
