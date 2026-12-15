@@ -578,7 +578,9 @@
     background: var(--stage-deep);
     color: var(--flash);
     font-weight: 700;
-    padding: 6px 9px;
+    padding: 1px 9px;
+    font-size: 10px;
+    line-height: 14px;
     text-align: center;
     border-bottom: 1px solid var(--line);
     white-space: nowrap;
@@ -600,7 +602,8 @@
     background: var(--panel);
     border-bottom: 1px solid var(--line);
     color: var(--line);
-    padding: 6px 9px;
+    padding: 1px 9px;
+    line-height: 14px;
     text-align: center;
   }
   .grid-time-col.grid-now {
@@ -2382,6 +2385,13 @@
     return `<div class="stage-columns">${columnsHtml}</div>`;
   }
 
+  // グリッドの時間列は5分刻みなので、ラベルは15分ごと(:00/:15/:30/:45)だけ表示する
+  function gridTimeLabel(label) {
+    const m = String(label || '').match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return label || '';
+    return parseInt(m[2], 10) % 15 === 0 ? label : '';
+  }
+
   function timeToMinutes(t) {
     const m = String(t || '').match(/^(\d{1,2}):(\d{2})/);
     if (!m) return null;
@@ -2404,13 +2414,13 @@
       const blocks = [];
       for (const g of members) {
         const timeRange = currentPerformerTimes[slotKey(g)];
-        const m = timeRange && timeRange.match(/^(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})/);
+        const m = timeRange && timeRange.match(/^(\d{1,2}:\d{2})\s*[-~〜～–−]\s*(\d{1,2}:\d{2})/);
         if (!m) continue;
         const startMin = timeToMinutes(m[1]);
         const endMin = timeToMinutes(m[2]);
-        const startIdx = slotMinutes.findIndex((mn) => mn === startMin);
+        const startIdx = slotMinutes.findIndex((mn) => mn !== null && mn >= startMin);
         if (startIdx === -1) continue;
-        let endIdx = slotMinutes.findIndex((mn) => mn === endMin);
+        let endIdx = slotMinutes.findIndex((mn) => mn !== null && mn >= endMin);
         if (endIdx === -1) endIdx = currentTimeSlots.length;
         blocks.push({ group: g, startIdx, span: Math.max(1, endIdx - startIdx), timeRange });
       }
@@ -2428,13 +2438,13 @@
     for (const g of currentGroups) {
       if (g._unknown || getPriority(g) <= 0) continue;
       const timeRange = currentPerformerTimes[slotKey(g)];
-      const m = timeRange && timeRange.match(/^(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})/);
+      const m = timeRange && timeRange.match(/^(\d{1,2}:\d{2})\s*[-~〜～–−]\s*(\d{1,2}:\d{2})/);
       if (!m) continue;
       const startMin = timeToMinutes(m[1]);
       const endMin = timeToMinutes(m[2]);
-      const startIdx = slotMinutes.findIndex((mn) => mn === startMin);
+      const startIdx = slotMinutes.findIndex((mn) => mn !== null && mn >= startMin);
       if (startIdx === -1) continue;
-      let endIdx = slotMinutes.findIndex((mn) => mn === endMin);
+      let endIdx = slotMinutes.findIndex((mn) => mn !== null && mn >= endMin);
       if (endIdx === -1) endIdx = currentTimeSlots.length;
       const stageId = currentStageAssignment[slotKey(g)];
       const stage = stageId ? stageById(stageId) : null;
@@ -2498,7 +2508,7 @@
     let rowsHtml = '';
     for (let r = 0; r < currentTimeSlots.length; r++) {
       const isNowRow = r === nowRowIndex;
-      let rowHtml = `<td class="grid-time-col${isNowRow ? ' grid-now' : ''}">${escapeHtml(currentTimeSlots[r])}${isNowRow ? ' ●' : ''}</td>`;
+      let rowHtml = `<td class="grid-time-col${isNowRow ? ' grid-now' : ''}">${escapeHtml(gridTimeLabel(currentTimeSlots[r]))}${isNowRow ? ' ●' : ''}</td>`;
       columns.forEach((col, ci) => {
         const blocks = columnBlocks[ci];
         const startingBlock = blocks.find((b) => b.startIdx === r);
@@ -2564,7 +2574,7 @@
 
     let rowsHtml = '';
     for (let r = 0; r < currentTimeSlots.length; r++) {
-      let rowHtml = `<td class="grid-time-col">${escapeHtml(currentTimeSlots[r])}</td>`;
+      let rowHtml = `<td class="grid-time-col">${escapeHtml(gridTimeLabel(currentTimeSlots[r]))}</td>`;
       for (let lane = 0; lane < laneCount; lane++) {
         const startingBlock = blocks.find((b) => b.lane === lane && b.startIdx === r);
         if (startingBlock) {
@@ -3589,7 +3599,7 @@
 
     let rowsHtml = '';
     for (let r = 0; r < currentTimeSlots.length; r++) {
-      let rowHtml = `<td class="grid-time-col">${escapeHtml(currentTimeSlots[r])}</td>`;
+      let rowHtml = `<td class="grid-time-col">${escapeHtml(gridTimeLabel(currentTimeSlots[r]))}</td>`;
       columns.forEach((col, ci) => {
         const blocks = columnBlocks[ci];
         const startingBlock = blocks.find((b) => b.startIdx === r);

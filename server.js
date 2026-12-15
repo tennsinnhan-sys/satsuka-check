@@ -1348,26 +1348,49 @@ function parseTimetableCsv(rows) {
 
   const stages = stageDefs.map((s) => ({ name: s.name, col: s.col, performers: [] }));
   const lastSeen = new Map(); // col -> 直前の "時間帯__名前"
-  const timeSlots = []; // 時間目盛り(A列)を出現順に収集
-  const timeLabelPattern = /^\d{1,2}:\d{2}$/; // "10:00" のような時刻形式のみを対象にする
+  const timeLabelPattern = /^\d{1,2}:\d{2}$/; // "10:00" のような時刻形式
+  // "11:15\n~11:45" / "11:15〜11:45" / "11:15-11:45" など、区切りの書き方の揺れを吸収する
+  const rangePattern = /(\d{1,2})\s*[:：]\s*(\d{2})\s*[-~〜～–−ー]\s*(\d{1,2})\s*[:：]\s*(\d{2})/;
+  const toMin = (h, m) => parseInt(h, 10) * 60 + parseInt(m, 10);
+  const fmt = (mins) => `${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, "0")}`;
+  let minStart = Infinity;
+  let maxEnd = -Infinity;
 
+  // 結合セルのCSVでは、出演枠の名前は「枠の最初の行」にしか入らない。
+  // 枠の開始行がA列の時刻目盛り(15分ごと等)の行とは限らないため、全行を対象にする。
   for (let r = 2; r < rows.length; r++) {
     const row = rows[r];
     if (!row) continue;
-    const timeLabel = String(row[0] || "").trim();
-    if (!timeLabelPattern.test(timeLabel)) continue; // 末尾の注釈行など、時刻ではない行はスキップ
-    if (!timeSlots.includes(timeLabel)) timeSlots.push(timeLabel);
+    const labelCell = String(row[0] || "").trim();
+    const isLabelRow = timeLabelPattern.test(labelCell);
 
     for (const stage of stages) {
-      const timeRange = String(row[stage.col] || "").trim();
+      const rawRange = String(row[stage.col] || "").trim();
       const name = String(row[stage.col + 1] || "").trim();
       if (!name) continue;
+      const rm = rawRange.match(rangePattern);
+      // 見出し行(「時刻」「出演者/出演団体」)や末尾の注釈行は、時刻の範囲を持たず目盛り行でもないのでスキップ
+      if (!rm && !isLabelRow) continue;
       if (/comming\s*soon/i.test(name)) continue; // 未発表枠は除外
+      let timeRange = rawRange;
+      if (rm) {
+        const a = toMin(rm[1], rm[2]);
+        const b = toMin(rm[3], rm[4]);
+        timeRange = `${fmt(a)}-${fmt(b)}`;
+        if (a < minStart) minStart = a;
+        if (b > maxEnd) maxEnd = b;
+      }
       const key = `${timeRange}__${name}`;
       if (lastSeen.get(stage.col) === key) continue; // 同じ出演枠の連続行(5分刻み)をスキップ
       lastSeen.set(stage.col, key);
       stage.performers.push({ name, timeRange });
     }
+  }
+
+  // 時間軸は、最初の開始〜最後の終了までを5分刻みで作る(元のシートと同じ粒度)
+  const timeSlots = [];
+  if (Number.isFinite(minStart) && Number.isFinite(maxEnd)) {
+    for (let t = Math.floor(minStart / 5) * 5; t <= maxEnd; t += 5) timeSlots.push(fmt(t));
   }
 
   return {
